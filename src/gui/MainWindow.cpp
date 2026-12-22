@@ -1197,12 +1197,12 @@ void MainWindow::draw()
     ImGui::BeginDisabled(!work_.loaded || demo_ || busy || bluetooth_ || nothingToApply);
     if (ImGui::Button("Apply to keyboard")) openApply();
     ImGui::EndDisabled();
+    dialog::popAccent();  // before the tooltips, which would be white on white
     if (bluetooth_) ImGui::SetItemTooltip("Applying needs a USB connection");
     // Content from a file, a backup or the defaults has no profile to go to until one is read from the keyboard.
     else if (nothingToApply && work_.loaded && !demo_ && !work_.selected)
         ImGui::SetItemTooltip("Read a profile from the keyboard first; the content on screen is written there");
     else if (nothingToApply && work_.loaded && !demo_) ImGui::SetItemTooltip("No profile has changes to write");
-    dialog::popAccent();
     drawDialog();
     ImGui::End();
 }
