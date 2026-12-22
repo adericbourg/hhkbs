@@ -409,17 +409,32 @@ void aPadChangeNeedsTheKeyboardThatWasRead()
     require(keyboard.writes == 0, "something was sent to the wrong keyboard");
 }
 
-void aStickChangeNeedsTheKeyboardThatWasReadOverUsb()
+void tapToClickIsReadAndApplied()
 {
     FakeAccess access;
-    access.add("A");
-    const auto other = hhkbs::app::changeStickTap(access, true, "C");
-    require(!other.ok && contains(other.message, "not connected"), "the stick of another keyboard was changed");
+    auto& keyboard = access.add("A");
+    keyboard.stick = {1, 1, 0, 7, 0};
+    require(hhkbs::app::scanKeyboard(access, std::nullopt, false, "").stickTap == false, "tap-to-click was not read");
 
-    FakeAccess wireless;
-    wireless.add("A", true);
-    const auto blue = hhkbs::app::changeStickTap(wireless, true, "A");
-    require(!blue.ok && contains(blue.message, "USB"), "a change over Bluetooth was not refused with the reason");
+    const auto alone = hhkbs::app::applyProfiles(access, {}, "A", true);
+    require(alone.ok && alone.stickTap == true && alone.message == "Tap-to-click is on.", "tap-to-click alone was not applied");
+    require((*keyboard.stick)[4] == 1 && (*keyboard.stick)[3] == 7, "the stick settings are wrong after the change");
+    require(keyboard.writes == 0 && keyboard.switches == 0, "a profile was touched");
+
+    const auto both = hhkbs::app::applyProfiles(access, {{0, patternProfile(5)}}, "A", false);
+    require(both.ok && both.written.size() == 1 && both.stickTap == false, "a profile and tap-to-click were not both applied");
+    require(contains(both.message, "profile 1") && contains(both.message, "Tap-to-click is off."), "the message does not name both");
+}
+
+void aTapToClickThatFailsKeepsWhatWasWritten()
+{
+    FakeAccess access;
+    access.add("A");  // does not answer stick requests
+    const auto result = hhkbs::app::applyProfiles(access, {{0, patternProfile(5)}}, "A", true);
+    require(!result.ok && !result.stickTap, "a failed tap-to-click change was reported as done");
+    require(result.written.size() == 1 && contains(result.message, "Tap-to-click was not changed") && contains(result.message, "Already written"),
+            "the profile that was written was not reported");
+    require(!hhkbs::app::applyProfiles(access, {}, "C", true).ok, "another keyboard was accepted");
 }
 
 }  // namespace
@@ -454,7 +469,8 @@ int main()
         profilesAreReadFromTheRightKeyboard();
         profilesAreNotReadFromAnotherKeyboardOrOverBluetooth();
         aPadChangeNeedsTheKeyboardThatWasRead();
-        aStickChangeNeedsTheKeyboardThatWasReadOverUsb();
+        tapToClickIsReadAndApplied();
+        aTapToClickThatFailsKeepsWhatWasWritten();
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         result = 1;

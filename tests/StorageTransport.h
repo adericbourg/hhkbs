@@ -4,9 +4,11 @@
 #include "device/Transport.h"
 #include "keymap/Keymap.h"
 
+#include <algorithm>
 #include <array>
 #include <functional>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -108,6 +110,10 @@ public:
             writeText(response, serialNumber);
         } else if (address == 0x1101) {
             response[4] = currentProfile;
+        } else if (address == 0x1104 && stick) {
+            response = Report{request[0], 0x11, 0x04};
+            if (request[0] == 0x03) std::copy_n(request.begin() + 3, stick->size(), stick->begin());
+            else std::copy(stick->begin(), stick->end(), response.begin() + 8);
         }
         return response;
     }
@@ -117,6 +123,7 @@ public:
     std::string productName = "HHKB-Studio";
     std::string serialNumber = "serial";
     std::uint8_t currentProfile = 2;
+    std::optional<std::array<std::uint8_t, 5>> stick;  // the pointing stick settings; requests go unanswered without them
     std::size_t writes = 0;
     std::size_t switches = 0;
     std::size_t switchResponseCount = 2;

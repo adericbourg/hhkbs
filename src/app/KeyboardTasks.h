@@ -34,17 +34,12 @@ struct PadResult {
     std::string message;
 };
 
-struct StickTapResult {
-    bool ok = false;
-    bool on = false;
-    std::string message;
-};
-
 struct ApplyResult {
     bool ok = false;
     std::string message;
     std::vector<std::uint16_t> written;               // the profiles that were written, in order
     std::array<std::vector<std::uint8_t>, 4> bytes;   // what each of them holds now
+    std::optional<bool> stickTap = std::nullopt;      // what tap-to-click was set to, when it was
 };
 
 struct ProfileRead {
@@ -74,13 +69,11 @@ public:
 
 [[nodiscard]] PadResult changePad(KeyboardAccess& access, std::size_t pad, bool on, const std::string& serial);
 
-// Switches tap-to-click on the pointing stick, over USB.
-[[nodiscard]] StickTapResult changeStickTap(KeyboardAccess& access, bool on, const std::string& serial);
-
 // Writes each profile (0-3) of `jobs` to the keyboard with `serial`, over USB, keeping a backup of what it held.
+// With `stickTap`, tap-to-click on the pointing stick is then set to it.
 [[nodiscard]] ApplyResult applyProfiles(KeyboardAccess& access,
                                         const std::vector<std::pair<std::uint16_t, std::vector<std::uint8_t>>>& jobs,
-                                        const std::string& serial);
+                                        const std::string& serial, std::optional<bool> stickTap = std::nullopt);
 
 // Reads the given profiles from the keyboard with `serial`, over USB.
 [[nodiscard]] PreviewResult readProfiles(KeyboardAccess& access, const std::vector<std::uint16_t>& profiles,

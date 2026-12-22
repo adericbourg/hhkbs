@@ -35,7 +35,6 @@ private:
     enum class BackupTab { Import, Restore, Manage };
     using ScanResult = hhkbs::app::ScanResult;
     using PadResult = hhkbs::app::PadResult;
-    using StickTapResult = hhkbs::app::StickTapResult;
     using ApplyResult = hhkbs::app::ApplyResult;
     using PreviewResult = hhkbs::app::PreviewResult;
     // What the Apply dialog knows about one profile: the keys that differ from what the keyboard holds.
@@ -53,15 +52,13 @@ private:
     void attachKeyboard(const ScanResult& result);
     void beginPadChange(std::size_t pad, bool on);
     void pollPadChange();
-    void beginStickTapChange(bool on);
-    void pollStickTapChange();
     void pollConnection();
     void beginApply();
     void pollApply();
     void beginPreview();
     void pollPreview();
     void drawChanges();
-    [[nodiscard]] bool busy() const { return scan_.valid() || apply_.valid() || pad_.valid() || stickTapChange_.valid() || preview_.valid(); }
+    [[nodiscard]] bool busy() const { return scan_.valid() || apply_.valid() || pad_.valid() || preview_.valid(); }
     void request(Action action);
     void openUnsaved(Action action);
     void perform(Action action);
@@ -99,7 +96,6 @@ private:
     std::future<ScanResult> scan_;
     std::future<ApplyResult> apply_;
     std::future<PadResult> pad_;
-    std::future<StickTapResult> stickTapChange_;
     // The Apply dialog reads the profiles that have changes, so it can list what would change on each.
     std::future<PreviewResult> preview_;
     bool previewDone_ = false;
@@ -115,6 +111,8 @@ private:
     bool closeRequested_ = false;     // asked to close while the keyboard was busy; done when it is free
     hhkbs::device::PadMonitor pads_;  // gesture pad on/off as the keyboard reports it
     std::optional<bool> stickTap_;    // tap-to-click on the pointing stick; empty while it is not known
+    std::optional<bool> stickTapWanted_;  // what Apply will set it to; empty when there is no change waiting
+    bool applyStickTap_ = true;       // the Apply dialog's pick for it
     bool wasListening_ = false;       // the monitor was running, so it stopping means the keyboard went away
     bool bluetooth_ = false;          // the keyboard was read over Bluetooth: applying is left to USB
     bool disconnected_ = false;       // the keyboard went away; scans run quietly until it answers again

@@ -144,20 +144,9 @@ PadResult changePad(KeyboardAccess& access, const std::size_t pad, const bool on
     return result;
 }
 
-StickTapResult changeStickTap(KeyboardAccess& access, const bool on, const std::string& serial)
-{
-    StickTapResult result{false, on, {}};
-    try {
-        auto transport = openStudio(access, true, serial);
-        hhkbs::device::HhkbStudioDevice(*transport).setStickTapToClick(on);
-        result.ok = true;
-    } catch (const std::exception& error) { result.message = error.what(); }
-    return result;
-}
-
 ApplyResult applyProfiles(KeyboardAccess& access,
                           const std::vector<std::pair<std::uint16_t, std::vector<std::uint8_t>>>& jobs,
-                          const std::string& serial)
+                          const std::string& serial, const std::optional<bool> stickTap)
 {
     ApplyResult result;
     const auto listed = [](const std::vector<std::uint16_t>& profiles) {
@@ -205,8 +194,15 @@ ApplyResult applyProfiles(KeyboardAccess& access,
             }
             record();
         }
+        if (stickTap) {
+            try { device.setStickTapToClick(*stickTap); }
+            catch (const std::exception& error) { throw std::runtime_error("Tap-to-click was not changed: " + sentence(error.what())); }
+            result.stickTap = stickTap;
+        }
         result.ok = true;
-        result.message = "Applied to " + listed(result.written) + ". The previous content was saved as " + backups + ".";
+        if (!result.written.empty())
+            result.message = "Applied to " + listed(result.written) + ". The previous content was saved as " + backups + ".";
+        if (stickTap) result.message += std::string(result.message.empty() ? "" : " ") + "Tap-to-click is " + (*stickTap ? "on." : "off.");
     } catch (const std::exception& error) {
         result.message = error.what();
         if (!result.written.empty()) {

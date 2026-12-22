@@ -100,6 +100,7 @@ void MainWindow::attachKeyboard(const ScanResult& result)
     for (std::size_t pad = 0; pad < result.pads.size(); ++pad)
         if (result.pads[pad]) pads_.set(pad, *result.pads[pad]);
     stickTap_ = result.stickTap;
+    if (!stickTap_ || stickTapWanted_ == stickTap_) stickTapWanted_.reset();
 }
 
 void MainWindow::pollScan()
@@ -129,6 +130,7 @@ void MainWindow::pollScan()
         status_ = result.status;
         message_ = result.detail;
         if (!result.bytes.empty()) {
+            if (work_.keyboardChanged(result.serial)) stickTapWanted_.reset();
             work_.adoptKeyboardProfile(result.profile.value_or(0), result.bytes, result.serial);
             attachKeyboard(result);
             work_.summary = result.detail;
@@ -159,28 +161,6 @@ void MainWindow::pollPadChange()
         status_ = "Connected";
     } else {
         status_ = "Pad change failed";
-        message_ = result.message;
-    }
-}
-
-void MainWindow::beginStickTapChange(const bool on)
-{
-    if (busy() || demo_) return;
-    status_ = "Switching tap-to-click...";
-    message_.clear();
-    stickTapChange_ = std::async(std::launch::async, hhkbs::app::changeStickTap, std::ref(hhkbs::app::hidrawAccess()), on, work_.keyboardSerial);
-}
-
-void MainWindow::pollStickTapChange()
-{
-    if (!stickTapChange_.valid() || stickTapChange_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
-    const auto result = stickTapChange_.get();
-    if (result.ok) {
-        stickTap_ = result.on;
-        status_ = "Connected";
-    } else {
-        stickTap_.reset();  // the keyboard may or may not have taken the change; reading it again tells
-        status_ = "Tap-to-click change failed";
         message_ = result.message;
     }
 }
@@ -224,10 +204,11 @@ void MainWindow::beginApply()
     for (std::uint16_t i = 0; i < 4; ++i)
         if (applyPick_[i])
             if (const auto* keymap = work_.draft(i)) jobs.emplace_back(i, keymap->toBytes());
-    if (jobs.empty()) return;
+    const auto stickTap = applyStickTap_ ? stickTapWanted_ : std::nullopt;
+    if (jobs.empty() && !stickTap) return;
     status_ = "Applying...";
     message_ = "Writing to the keyboard. Do not unplug it.";
-    apply_ = std::async(std::launch::async, hhkbs::app::applyProfiles, std::ref(hhkbs::app::hidrawAccess()), std::move(jobs), work_.keyboardSerial);
+    apply_ = std::async(std::launch::async, hhkbs::app::applyProfiles, std::ref(hhkbs::app::hidrawAccess()), std::move(jobs), work_.keyboardSerial, stickTap);
 }
 
 void MainWindow::pollApply()
@@ -238,6 +219,7 @@ void MainWindow::pollApply()
         message_ = result.message;
         // A written profile now holds its work, so it stops counting as changed.
         for (const auto profile : result.written) work_.markWritten(profile, result.bytes[profile]);
+        if (result.stickTap) { stickTap_ = result.stickTap; stickTapWanted_.reset(); }
         status_ = result.ok ? "Applied" : "Apply failed";
     } catch (const std::exception& error) { status_ = "Apply failed"; message_ = error.what(); }
 }
@@ -335,6 +317,7 @@ void MainWindow::perform(Action action)
     else if (action == Action::Discard) {
         work_.keymap.reset();
         work_.savedBytes = work_.keymap.toBytes();  // it is the keyboard's content again, so there is nothing left to lose
+        stickTapWanted_.reset();
     }
     else if (action == Action::LoadFile) {
         if (!importFile(std::exchange(pendingFile_, {}))) { message_ = dialogError_; dialogError_.clear(); }
@@ -393,6 +376,7 @@ void MainWindow::openApply()
 {
     const auto edited = work_.editedProfiles();
     applyPick_.fill(false);
+    applyStickTap_ = true;
     for (const auto profile : edited) applyPick_[profile] = true;
     applyView_ = edited.empty() ? 0 : edited.front();
     if (work_.selected && std::find(edited.begin(), edited.end(), *work_.selected) != edited.end()) applyView_ = *work_.selected;
@@ -954,8 +938,12 @@ void MainWindow::drawDialog()
         dialog::title("Apply to keyboard");
         const auto edited = work_.editedProfiles();
         bool anyPicked = false;
-        if (edited.empty()) dialog::hint("No profile has changes to write.");
-        else {
+        if (edited.empty() && !stickTapWanted_) dialog::hint("No profile has changes to write.");
+        if (stickTapWanted_) {
+            ImGui::Checkbox(*stickTapWanted_ ? "Turn stick tap-to-click on, for all profiles" : "Turn stick tap-to-click off, for all profiles", &applyStickTap_);
+            anyPicked = applyStickTap_;
+        }
+        if (!edited.empty()) {
             dialog::hint("Profiles to write. Each one is written with its own work.");
             if (!previewDone_ && !preview_.valid()) beginPreview();
             for (const auto profile : edited) {
@@ -1068,7 +1056,6 @@ void MainWindow::draw()
     pollApply();
     pollPreview();
     pollPadChange();
-    pollStickTapChange();
     pollConnection();
     const bool busy = this->busy();
     auto* viewport = ImGui::GetMainViewport();
@@ -1159,10 +1146,12 @@ void MainWindow::draw()
     if (work_.loaded) {
         std::optional<std::size_t> padToggled;
         bool stickTapToggled = false;
-        const auto slot = drawKeyboard(work_.keymap, layer_, boardHeight, padStates, padToggled, stickTap_, stickTapToggled, caption,
+        const auto slot = drawKeyboard(work_.keymap, layer_, boardHeight, padStates, padToggled, stickTapWanted_ ? stickTapWanted_ : stickTap_, stickTap_.has_value(),
+                                       stickTapWanted_.has_value(), stickTapToggled, caption,
                                        message_.empty() && demo_ ? "Demo mode: nothing is written." : message_, message_.empty());
         if (padToggled) beginPadChange(*padToggled, !padStates[*padToggled].value_or(true));
-        if (stickTapToggled && stickTap_) beginStickTapChange(!*stickTap_);
+        // Two states: a change that is waiting is taken back, otherwise the other state is wanted.
+        if (stickTapToggled && stickTap_) stickTapWanted_ = stickTapWanted_ ? std::nullopt : std::optional<bool>(!*stickTap_);
         if (slot) {
             slot_ = *slot;
             assignment_.reset(work_.keymap.scanCode(layer_,slot_), keyName(slot_) + " (" + layerNames[layer_] + ")");
@@ -1182,7 +1171,7 @@ void MainWindow::draw()
     ImGui::SameLine();
     if (ImGui::Button("Backups")) openBackups();
     ImGui::SameLine();
-    ImGui::BeginDisabled(!work_.loaded || !work_.keymap.isModified());
+    ImGui::BeginDisabled(!work_.loaded || (!work_.keymap.isModified() && !stickTapWanted_));
     if (ImGui::Button("Discard changes")) request(Action::Discard);
     ImGui::SetItemTooltip("Put the profile on screen back to what the keyboard holds");
     ImGui::EndDisabled();
@@ -1193,7 +1182,7 @@ void MainWindow::draw()
     if (rightX >= ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + theme::dp(36.f)) ImGui::SameLine(rightX);
     else ImGui::SameLine();
     dialog::pushAccent();
-    const bool nothingToApply = editedProfiles.empty();
+    const bool nothingToApply = editedProfiles.empty() && !stickTapWanted_;
     ImGui::BeginDisabled(!work_.loaded || demo_ || busy || bluetooth_ || nothingToApply);
     if (ImGui::Button("Apply to keyboard")) openApply();
     ImGui::EndDisabled();

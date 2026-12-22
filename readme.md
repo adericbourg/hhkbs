@@ -31,8 +31,8 @@ The rule gives the user who is logged in at the computer access to every interfa
 
 1. Connect the HHKB Studio over USB and open HHKBS. Over Bluetooth it can read the profile and switch the gesture pads; applying needs USB.
 2. Choose a profile (1 to 4) and a layer, select a key, and assign a function. Each profile keeps its own edits.
-3. Click Stick tap to choose whether a tap on the pointing stick is a left click. It needs USB, changes the keyboard at once and holds for all profiles.
-4. Choose Apply to keyboard and pick the profiles to write. Save keeps the profile as a backup; Backups loads one back, and a dropped .toml file loads too.
+3. Tick Stick tap-to-click to make a tap on the pointing stick a left click. It holds for all profiles and needs USB.
+4. Choose Apply to keyboard and pick what to write. Save keeps the profile as a backup; Backups loads one back, and a dropped .toml file loads too.
 
 Apply saves what the keyboard held to `~/.local/state/hhkbs/backups/` before writing. Do not unplug the keyboard while it is being written.
 
