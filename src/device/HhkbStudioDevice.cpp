@@ -164,6 +164,44 @@ void HhkbStudioDevice::setPadState(const std::size_t pad, const bool on)
     }
 }
 
+protocol::StickSettings HhkbStudioDevice::readStickSettings()
+{
+    if (transport_.isBluetooth()) {
+        throw DeviceError(
+            DeviceErrorCode::Protocol,
+            "The pointing stick settings need a USB connection");
+    }
+    const auto settings = protocol::decodeStickSettings(readProperty(protocol::Property::PointingStick));
+    if (!settings) {
+        throw DeviceError(
+            DeviceErrorCode::Protocol,
+            "HHKB Studio answered a pointing stick request unexpectedly");
+    }
+    return *settings;
+}
+
+bool HhkbStudioDevice::stickTapToClick()
+{
+    return readStickSettings().tapToClick;
+}
+
+void HhkbStudioDevice::setStickTapToClick(const bool on)
+{
+    auto settings = readStickSettings();
+    settings.tapToClick = on;
+    const auto response = transport_.exchange(protocol::encodeStickSettingsWrite(settings));
+    if (response[0] != 0x03 || response[1] != 0x11 || response[2] != 0x04) {
+        throw DeviceError(
+            DeviceErrorCode::Protocol,
+            "HHKB Studio did not acknowledge the pointing stick change");
+    }
+    if (readStickSettings() != settings) {
+        throw DeviceError(
+            DeviceErrorCode::Protocol,
+            "HHKB Studio did not keep the pointing stick change");
+    }
+}
+
 void HhkbStudioDevice::switchProfile(const std::uint16_t profile)
 {
     if (transport_.isBluetooth()) {

@@ -52,6 +52,12 @@ public:
     // Switches a gesture pad on or off, then reads the state back to confirm it took effect.
     void setPadState(std::size_t pad, bool on);
 
+    // Whether a tap on the pointing stick is a left click. USB only: the answer's layout over Bluetooth is not known.
+    [[nodiscard]] bool stickTapToClick();
+
+    // Switches tap-to-click on or off and keeps the stick's other settings, then reads them back to confirm both.
+    void setStickTapToClick(bool on);
+
     // Throws unless this is the HHKB Studio with serial number expectedSerial (which must not be empty) and its
     // current profile is expectedProfile.
     void requireTarget(std::uint16_t expectedProfile, const std::string& expectedSerial);
@@ -66,6 +72,7 @@ public:
 
 private:
     [[nodiscard]] Report readProperty(protocol::Property property);
+    [[nodiscard]] protocol::StickSettings readStickSettings();
     [[nodiscard]] std::vector<std::uint8_t> readData(
         std::uint16_t start,
         std::uint16_t length);

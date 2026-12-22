@@ -47,6 +47,7 @@ std::optional<std::size_t> drawKeyboard(const hhkbs::keymap::Keymap& keymap,
                                       std::size_t layer, float height,
                                       const std::array<std::optional<bool>, 4>& padsOn,
                                       std::optional<std::size_t>& padToggled,
+                                      const std::optional<bool>& stickTap, bool& stickTapToggled,
                                       const std::string& caption,
                                       const std::string& notice, bool noticeMuted)
 {
@@ -136,35 +137,51 @@ std::optional<std::size_t> drawKeyboard(const hhkbs::keymap::Keymap& keymap,
     };
     for (const auto& pos : hhkbs::keymap::KeyboardLayout::usStudio()) key(pos, false);
     for (const auto& pos : hhkbs::keymap::KeyboardLayout::gesturePads()) key(pos, true);
-    // An On/Off button by each pad: below a side pad, outside a front pad.
-    struct PadTag { float x, y, width; };
-    const std::array<PadTag, 4> tags{{{0.f, 3.3f, 1.15f}, {2.4f, 5.25f, 1.1f}, {14.25f, 5.25f, 1.1f}, {16.65f, 3.3f, 1.15f}}};
-    const char* padNames[] = {"Left side", "Front left", "Front right", "Right side"};
-    for (std::size_t pad = 0; pad < tags.size(); ++pad) {
-        const auto& tag = tags[pad];
-        const bool known = padsOn[pad].has_value();
-        const bool on = padsOn[pad].value_or(true);
+    // An On/Off button, optionally with a legend like a key's. It changes when the button is released, like any other, and
+    // can be reached and pressed from the keyboard.
+    struct Tag { float x, y, width; };
+    struct TagState { bool pressed, hovered; };
+    const auto onOffButton = [&](const int id, const Tag& tag, const bool known, const bool on, const char* text, const char* legend) {
         const ImVec2 top(origin.x + tag.x * unit + theme::dp(3.f), origin.y + tag.y * unit + theme::dp(3.f));
         const ImVec2 size(tag.width * unit - theme::dp(6.f), unit * .82f - theme::dp(3.f));
         const ImVec2 bottom(top.x + size.x, top.y + size.y);
         ImGui::SetCursorScreenPos(top);
-        ImGui::PushID(static_cast<int>(pad) + 1000);
-        // The pad changes when the button is released, like any other, and can be reached and pressed from the keyboard.
+        ImGui::PushID(id);
         const bool pressed = ImGui::InvisibleButton("pad", size, ImGuiButtonFlags_EnableNav);
-        if (known && pressed) padToggled = pad;
         const bool hovered = known && ImGui::IsItemHovered();
         ImGui::PopID();
         const auto& pal = theme::palette();
         draw->AddRectFilled(top, bottom, hovered ? pal.keyHover : pal.keyFill, theme::dp(6.f));
         draw->AddRect(top, bottom, on ? pal.keyBorderGesture : pal.keyBorder, theme::dp(6.f));
-        const char* text = on ? "On" : "Off";
+        if (legend)
+            draw->AddText(ImGui::GetFont(), std::clamp(unit * .16f, theme::dp(9.f), theme::dp(13.f)),
+                          ImVec2(top.x + theme::dp(5.f), top.y + theme::dp(4.f)), pal.keyLegend, legend);
         const auto extent = ImGui::CalcTextSize(text);
-        draw->AddText(ImVec2(top.x + (size.x - extent.x) / 2, top.y + (size.y - extent.y) / 2),
+        draw->AddText(ImVec2(top.x + (size.x - extent.x) / 2, top.y + (size.y - extent.y) / 2 + (legend ? theme::dp(3.f) : 0.f)),
                       on ? pal.keyLabel : ImGui::GetColorU32(ImGuiCol_TextDisabled), text);
-        if (ImGui::IsMouseHoveringRect(top, bottom) && ImGui::IsWindowHovered()) {
+        return TagState{known && pressed, ImGui::IsMouseHoveringRect(top, bottom) && ImGui::IsWindowHovered()};
+    };
+    // One by each pad: below a side pad, outside a front pad.
+    const std::array<Tag, 4> tags{{{0.f, 3.3f, 1.15f}, {2.4f, 5.25f, 1.1f}, {14.25f, 5.25f, 1.1f}, {16.65f, 3.3f, 1.15f}}};
+    const char* padNames[] = {"Left side", "Front left", "Front right", "Right side"};
+    for (std::size_t pad = 0; pad < tags.size(); ++pad) {
+        const bool known = padsOn[pad].has_value();
+        const bool on = padsOn[pad].value_or(true);
+        const auto state = onOffButton(static_cast<int>(pad) + 1000, tags[pad], known, on, on ? "On" : "Off", nullptr);
+        if (state.pressed) padToggled = pad;
+        if (state.hovered) {
             if (known) ImGui::SetTooltip("%s pad: %s (click to turn %s)", padNames[pad], on ? "on" : "off", on ? "off" : "on");
             else ImGui::SetTooltip("%s pad: connect a keyboard to change it", padNames[pad]);
         }
+    }
+    // Tap-to-click on the pointing stick, in the space the bottom row leaves after the right Alt.
+    const bool tapOn = stickTap.value_or(false);
+    const auto tap = onOffButton(1004, {14.75f, 4.f, 1.575f}, stickTap.has_value(), tapOn,
+                                 !stickTap ? "--" : tapOn ? "On" : "Off", "Stick tap");
+    if (tap.pressed) stickTapToggled = true;
+    if (tap.hovered) {
+        if (stickTap) ImGui::SetTooltip("Tap the pointing stick to click: %s, for all profiles (click to turn %s)", tapOn ? "on" : "off", tapOn ? "off" : "on");
+        else ImGui::SetTooltip("Tap the pointing stick to click: connect a keyboard over USB to change it");
     }
     if (!notice.empty()) {
         const float wrap = std::max(1.f, available.x - theme::dp(4.f));

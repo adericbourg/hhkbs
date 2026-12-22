@@ -99,6 +99,7 @@ void MainWindow::attachKeyboard(const ScanResult& result)
     wasListening_ = true;
     for (std::size_t pad = 0; pad < result.pads.size(); ++pad)
         if (result.pads[pad]) pads_.set(pad, *result.pads[pad]);
+    stickTap_ = result.stickTap;
 }
 
 void MainWindow::pollScan()
@@ -162,6 +163,28 @@ void MainWindow::pollPadChange()
     }
 }
 
+void MainWindow::beginStickTapChange(const bool on)
+{
+    if (busy() || demo_) return;
+    status_ = "Switching tap-to-click...";
+    message_.clear();
+    stickTapChange_ = std::async(std::launch::async, hhkbs::app::changeStickTap, std::ref(hhkbs::app::hidrawAccess()), on, work_.keyboardSerial);
+}
+
+void MainWindow::pollStickTapChange()
+{
+    if (!stickTapChange_.valid() || stickTapChange_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+    const auto result = stickTapChange_.get();
+    if (result.ok) {
+        stickTap_ = result.on;
+        status_ = "Connected";
+    } else {
+        stickTap_.reset();  // the keyboard may or may not have taken the change; reading it again tells
+        status_ = "Tap-to-click change failed";
+        message_ = result.message;
+    }
+}
+
 void MainWindow::pollConnection()
 {
     // Writes reopen the interface and may briefly disturb the listener, so only judge while nothing is running. A probe
@@ -186,6 +209,7 @@ void MainWindow::pollConnection()
     if (!wasListening_ || pads_.listening()) return;
     wasListening_ = false;
     disconnected_ = true;
+    stickTap_.reset();
     seenPaths_.clear();
     nextProbe_ = std::chrono::steady_clock::now() + std::chrono::seconds(1);
     status_ = "Disconnected";
@@ -1044,6 +1068,7 @@ void MainWindow::draw()
     pollApply();
     pollPreview();
     pollPadChange();
+    pollStickTapChange();
     pollConnection();
     const bool busy = this->busy();
     auto* viewport = ImGui::GetMainViewport();
@@ -1133,9 +1158,11 @@ void MainWindow::draw()
     ImGui::BeginDisabled(busy);
     if (work_.loaded) {
         std::optional<std::size_t> padToggled;
-        const auto slot = drawKeyboard(work_.keymap, layer_, boardHeight, padStates, padToggled, caption,
+        bool stickTapToggled = false;
+        const auto slot = drawKeyboard(work_.keymap, layer_, boardHeight, padStates, padToggled, stickTap_, stickTapToggled, caption,
                                        message_.empty() && demo_ ? "Demo mode: nothing is written." : message_, message_.empty());
         if (padToggled) beginPadChange(*padToggled, !padStates[*padToggled].value_or(true));
+        if (stickTapToggled && stickTap_) beginStickTapChange(!*stickTap_);
         if (slot) {
             slot_ = *slot;
             assignment_.reset(work_.keymap.scanCode(layer_,slot_), keyName(slot_) + " (" + layerNames[layer_] + ")");

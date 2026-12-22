@@ -19,6 +19,7 @@ enum class Property : std::uint16_t {
     FirmwareVersion = 0x100B,
     CurrentProfile = 0x1101,
     DipSwitches = 0x1103,
+    PointingStick = 0x1104,
 };
 
 // A gesture pad's state. The keyboard sends it by itself when a pad is switched, and answers a request for it
@@ -26,6 +27,15 @@ enum class Property : std::uint16_t {
 struct PadNotification {
     std::size_t pad{};  // 0 left side, 1 front left, 2 front right, 3 right side
     bool on{};
+};
+
+// The pointing stick's settings. They are read and written together, so a change to one has to carry the others along.
+struct StickSettings {
+    std::uint8_t enabled{};  // by its place and factory value (1); kept as read
+    std::uint8_t speed{};    // by its place and factory value (10); kept as read
+    bool tapToClick{};       // a tap on the stick is a left click
+
+    bool operator==(const StickSettings&) const = default;
 };
 
 inline constexpr std::size_t gesturePadCount = 4;
@@ -43,6 +53,7 @@ inline constexpr std::size_t profileSwitchResponseCount = 2;
 // Asks for one gesture pad's state (0-3), and switches it on or off.
 [[nodiscard]] Report encodePadStateRequest(std::size_t pad);
 [[nodiscard]] Report encodePadStateWrite(std::size_t pad, bool on);
+[[nodiscard]] Report encodeStickSettingsWrite(const StickSettings& settings);
 [[nodiscard]] Report encodeDataWriteRequest(
     std::uint16_t address,
     const std::vector<std::uint8_t>& data);
@@ -50,6 +61,9 @@ inline constexpr std::size_t profileSwitchResponseCount = 2;
 // True for a report with the header of a pad state, which is also the header of the answer to a pad state request.
 [[nodiscard]] bool isNotification(const Report& report);
 [[nodiscard]] std::optional<PadNotification> decodePadNotification(const Report& report);
+
+// Reads the answer to a request for Property::PointingStick over USB; nothing when the report is another one.
+[[nodiscard]] std::optional<StickSettings> decodeStickSettings(const Report& report);
 
 [[nodiscard]] std::string decodeText(
     const Report& report,

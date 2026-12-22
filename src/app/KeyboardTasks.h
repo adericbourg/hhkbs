@@ -24,12 +24,19 @@ struct ScanResult {
     bool bluetooth = false;      // that interface is a Bluetooth connection
     std::array<std::optional<bool>, 4> pads;  // gesture pad states read from the keyboard
     std::string serial;          // the serial number of the keyboard that was read
+    std::optional<bool> stickTap = std::nullopt;  // tap-to-click on the pointing stick; empty when it was not read
 };
 
 struct PadResult {
     bool ok = false;
     std::size_t pad = 0;
     bool on = true;
+    std::string message;
+};
+
+struct StickTapResult {
+    bool ok = false;
+    bool on = false;
     std::string message;
 };
 
@@ -66,6 +73,9 @@ public:
                                       const std::string& serial);
 
 [[nodiscard]] PadResult changePad(KeyboardAccess& access, std::size_t pad, bool on, const std::string& serial);
+
+// Switches tap-to-click on the pointing stick, over USB.
+[[nodiscard]] StickTapResult changeStickTap(KeyboardAccess& access, bool on, const std::string& serial);
 
 // Writes each profile (0-3) of `jobs` to the keyboard with `serial`, over USB, keeping a backup of what it held.
 [[nodiscard]] ApplyResult applyProfiles(KeyboardAccess& access,

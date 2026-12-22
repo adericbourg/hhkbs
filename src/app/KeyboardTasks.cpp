@@ -86,6 +86,9 @@ ScanResult scanKeyboard(KeyboardAccess& access, const std::optional<std::uint16_
                     for (std::size_t pad = 0; pad < result.pads.size(); ++pad) {
                         try { result.pads[pad] = device.padState(pad); } catch (const std::exception&) {}
                     }
+                    if (!item.bluetooth) {
+                        try { result.stickTap = device.stickTapToClick(); } catch (const std::exception&) {}
+                    }
                     result.status = "Connected";
                     return result;
                 }
@@ -100,6 +103,9 @@ ScanResult scanKeyboard(KeyboardAccess& access, const std::optional<std::uint16_
                 bool padsUnread = false;
                 for (std::size_t pad = 0; pad < result.pads.size(); ++pad) {
                     try { result.pads[pad] = device.padState(pad); } catch (const std::exception&) { padsUnread = true; }
+                }
+                if (!item.bluetooth) {
+                    try { result.stickTap = device.stickTapToClick(); } catch (const std::exception&) {}
                 }
                 result.status = "Connected";
                 result.detail = info.modelName + " / " + info.keyboardLayout +
@@ -133,6 +139,17 @@ PadResult changePad(KeyboardAccess& access, const std::size_t pad, const bool on
     try {
         auto transport = openStudio(access, false, serial);
         hhkbs::device::HhkbStudioDevice(*transport).setPadState(pad, on);
+        result.ok = true;
+    } catch (const std::exception& error) { result.message = error.what(); }
+    return result;
+}
+
+StickTapResult changeStickTap(KeyboardAccess& access, const bool on, const std::string& serial)
+{
+    StickTapResult result{false, on, {}};
+    try {
+        auto transport = openStudio(access, true, serial);
+        hhkbs::device::HhkbStudioDevice(*transport).setStickTapToClick(on);
         result.ok = true;
     } catch (const std::exception& error) { result.message = error.what(); }
     return result;

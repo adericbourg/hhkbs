@@ -116,6 +116,7 @@ void scanReadsTheCurrentProfile()
     require(contains(result.detail, "Profile 3"), "the profile on screen was not named");
     // The fake keyboard does not answer the pad requests, and the line says so.
     require(contains(result.detail, "Gesture pad state could not be read"), "pads that could not be read were not mentioned");
+    require(!result.stickTap, "a stick setting that could not be read was given a value");
 }
 
 void scanReadsAnotherProfileAndLeavesTheKeyboardOnItsOwn()
@@ -408,6 +409,19 @@ void aPadChangeNeedsTheKeyboardThatWasRead()
     require(keyboard.writes == 0, "something was sent to the wrong keyboard");
 }
 
+void aStickChangeNeedsTheKeyboardThatWasReadOverUsb()
+{
+    FakeAccess access;
+    access.add("A");
+    const auto other = hhkbs::app::changeStickTap(access, true, "C");
+    require(!other.ok && contains(other.message, "not connected"), "the stick of another keyboard was changed");
+
+    FakeAccess wireless;
+    wireless.add("A", true);
+    const auto blue = hhkbs::app::changeStickTap(wireless, true, "A");
+    require(!blue.ok && contains(blue.message, "USB"), "a change over Bluetooth was not refused with the reason");
+}
+
 }  // namespace
 
 int main()
@@ -440,6 +454,7 @@ int main()
         profilesAreReadFromTheRightKeyboard();
         profilesAreNotReadFromAnotherKeyboardOrOverBluetooth();
         aPadChangeNeedsTheKeyboardThatWasRead();
+        aStickChangeNeedsTheKeyboardThatWasReadOverUsb();
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         result = 1;

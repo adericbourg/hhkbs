@@ -538,6 +538,68 @@ void gesturePadsAreReadAndSwitched()
     require(caught, "a change the keyboard did not keep must be reported");
 }
 
+// A keyboard whose pointing stick settings can be read and written.
+class StickTransport final : public Transport {
+public:
+    [[nodiscard]] bool isBluetooth() const override { return bluetooth; }
+    [[nodiscard]] Report exchange(const Report& request) override
+    {
+        ++requests;
+        if (wrongAnswer) return Report{0x02, 0x11, 0x03};
+        Report response{request[0], 0x11, 0x04};
+        if (request[0] == 0x03) {
+            if (!dropChanges) std::copy_n(request.begin() + 3, settings.size(), settings.begin());
+            if (loseSpeed) settings[3] = 0;
+            return response;
+        }
+        std::copy(settings.begin(), settings.end(), response.begin() + 8);
+        return response;
+    }
+
+    std::array<std::uint8_t, 5> settings{1, 1, 0, 7, 0};
+    std::size_t requests = 0;
+    bool bluetooth = false;
+    bool dropChanges = false;
+    bool loseSpeed = false;
+    bool wrongAnswer = false;
+};
+
+void stickTapToClickIsReadAndSwitched()
+{
+    namespace protocol = hhkbs::device::protocol;
+    require(protocol::encodeStickSettingsWrite({1, 10, true}) == (Report{0x03, 0x11, 0x04, 0x01, 0x01, 0x00, 0x0A, 0x01}),
+            "stick settings were encoded incorrectly");
+
+    StickTransport transport;
+    HhkbStudioDevice device(transport);
+    require(!device.stickTapToClick(), "tap-to-click should read as off");
+    device.setStickTapToClick(true);
+    require(device.stickTapToClick(), "tap-to-click should be on");
+    require(transport.settings == (std::array<std::uint8_t, 5>{1, 1, 0, 7, 1}), "the stick's other settings were changed");
+    device.setStickTapToClick(false);
+    require(!device.stickTapToClick(), "tap-to-click should be off again");
+}
+
+void aStickChangeThatWentWrongIsReported()
+{
+    const auto fails = [](StickTransport& transport) {
+        try { HhkbStudioDevice(transport).setStickTapToClick(true); } catch (const hhkbs::device::DeviceError&) { return true; }
+        return false;
+    };
+    StickTransport dropped;
+    dropped.dropChanges = true;
+    require(fails(dropped), "a change the keyboard did not keep must be reported");
+    StickTransport lost;
+    lost.loseSpeed = true;
+    require(fails(lost), "another stick setting that changed along must be reported");
+    StickTransport wrong;
+    wrong.wrongAnswer = true;
+    require(fails(wrong) && wrong.requests == 1, "nothing may be written when the settings could not be read");
+    StickTransport wireless;
+    wireless.bluetooth = true;
+    require(fails(wireless) && wireless.requests == 0, "nothing may be sent over Bluetooth");
+}
+
 void profileIsReadInBoundedChunks()
 {
     FakeTransport transport;
@@ -720,6 +782,8 @@ int main()
         bluetoothInterfacesAreTold();
         bluetoothProfileIsRead();
         gesturePadsAreReadAndSwitched();
+        stickTapToClickIsReadAndSwitched();
+        aStickChangeThatWentWrongIsReported();
         protocolPacketsAreEncodedAndDecoded();
         profileIsReadInBoundedChunks();
         supportedInterfacesAreDiscovered();

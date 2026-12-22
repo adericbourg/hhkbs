@@ -82,6 +82,18 @@ Report encodeProfileSwitchRequest(const std::uint16_t profile)
     return report;
 }
 
+Report encodeStickSettingsWrite(const StickSettings& settings)
+{
+    // 03 11 04 <enabled> 01 00 <speed> <tap>, as the vendor's keymap tool sends it.
+    auto report = encodePropertyRequest(Property::PointingStick);
+    report[0] = 0x03;
+    report[3] = settings.enabled;
+    report[4] = 0x01;
+    report[6] = settings.speed;
+    report[7] = settings.tapToClick ? 1 : 0;
+    return report;
+}
+
 Report encodeDataWriteRequest(
     const std::uint16_t address,
     const std::vector<std::uint8_t>& data)
@@ -111,6 +123,15 @@ std::optional<PadNotification> decodePadNotification(const Report& report)
         return std::nullopt;
     }
     return PadNotification{report[4], report[5] == 1};
+}
+
+std::optional<StickSettings> decodeStickSettings(const Report& report)
+{
+    // The current settings are in bytes 8 to 12, in the order they are written in.
+    if (report[0] != 0x02 || report[1] != 0x11 || report[2] != 0x04) {
+        return std::nullopt;
+    }
+    return StickSettings{report[8], report[11], report[12] != 0};
 }
 
 std::string decodeText(const Report& report, const std::size_t offset)
